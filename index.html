@@ -14,6 +14,7 @@
 <meta name="theme-color" content="#111111">
 <link rel="apple-touch-icon" id="apple-touch-icon-link" href="">
 <link rel="apple-touch-startup-image" id="splash-link" href="">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.6.0/jspdf.plugin.autotable.min.js"></script>
 <style>
@@ -713,7 +714,7 @@ table.vocab-table { width: 100%; border-collapse: collapse; table-layout: fixed;
   <div class="auth-logo">🧩 Tetris</div>
   <div class="auth-sub" id="auth-sub">Log in to continue</div>
   <div class="auth-form">
-    <input id="auth-username" class="auth-input" type="text" placeholder="ID" autocomplete="username" autocorrect="off" autocapitalize="off" spellcheck="false">
+    <input id="auth-username" class="auth-input" type="email" placeholder="Email" autocomplete="email" autocorrect="off" autocapitalize="off" spellcheck="false">
     <input id="auth-password" class="auth-input" type="password" placeholder="Password" autocomplete="current-password">
     <div class="auth-error" id="auth-error"></div>
     <button class="auth-submit-btn" id="auth-submit-btn" onclick="submitAuth()">Log In</button>
@@ -1041,6 +1042,13 @@ table.vocab-table { width: 100%; border-collapse: collapse; table-layout: fixed;
 <script>
 'use strict';
 // ════════════════════════════════════════════════
+//  SUPABASE
+// ════════════════════════════════════════════════
+const SUPABASE_URL      = 'YOUR_SUPABASE_URL';
+const SUPABASE_ANON_KEY = 'YOUR_ANON_KEY';
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+// ════════════════════════════════════════════════
 //  STORAGE
 // ════════════════════════════════════════════════
 const STORE_KEY   = 'tetris_words_v3';
@@ -1227,7 +1235,7 @@ function renameLabel(id) {
   const name=prompt('Rename label:',l.name); if(!name?.trim()) return;
   const old=l.name; l.name=name.trim();
   words.forEach(w=>{ if(w.label===old) w.label=l.name; });
-  store(LABEL_KEY,labels); store(STORE_KEY,words);
+  store(LABEL_KEY,labels); syncAllWordsToDB();
   renderSettingsPanel(); renderCal(); populateLabelSelect(); showToast('Renamed');
 }
 function deleteLabel(id) {
@@ -1251,7 +1259,7 @@ function renameClass(id) {
   const name=prompt('Rename class:',c.name); if(!name?.trim()) return;
   const old=c.name; c.name=name.trim();
   words.forEach(w=>{ if(w.class===old) w.class=c.name; });
-  store(CLASS_KEY,classes); store(STORE_KEY,words);
+  store(CLASS_KEY,classes); syncAllWordsToDB();
   renderSettingsPanel(); populateClassSelect(); showToast('Renamed');
 }
 function deleteClass(id) {
@@ -1455,7 +1463,7 @@ function closeCtxMenu(){ const m=document.getElementById('ctx-menu'); if(m) m.re
 function ctxEdit(){ const w=words.find(x=>x.id===ctxWordId); closeCtxMenu(); if(w) openWordModal(w.date,w.label,w.id); }
 function ctxDelete(){
   if(!ctxWordId) return;
-  words=words.filter(x=>x.id!==ctxWordId); store(STORE_KEY,words);
+  deleteWordFromDB(ctxWordId); words=words.filter(x=>x.id!==ctxWordId);
   closeCtxMenu(); renderSheetBody(); renderCal(); showToast('Deleted');
 }
 document.addEventListener('click', e=>{
@@ -1509,7 +1517,8 @@ function saveWord() {
   } else {
     words.push({ id:uid(), eng, kor, label, class:cls, date, memo:'' });
   }
-  store(STORE_KEY,words); closeWordModal();
+  { const w = editingId ? words.find(x=>x.id===editingId) : words[words.length-1]; if(w) upsertWordToDB(w); }
+  closeWordModal();
   const feedSheetOpen = document.getElementById('bottom-sheet').classList.contains('open');
   if(feedSheetOpen){
     renderCal();
@@ -1620,7 +1629,7 @@ function listEdit(){ const w=words.find(x=>x.id===selectedRowId); if(w) openWord
 function listDelete(){
   if(!selectedRowId) return;
   if(!confirm('Delete this word?')) return;
-  words=words.filter(x=>x.id!==selectedRowId); store(STORE_KEY,words);
+  deleteWordFromDB(selectedRowId); words=words.filter(x=>x.id!==selectedRowId);
   selectedRowId=null; renderList(); renderCal(); showToast('Deleted');
 }
 function toggleEngHide(){ engHidden=!engHidden; renderList(); }
@@ -1708,7 +1717,7 @@ function saveMemo(andClose=true){
   if(!detailWordId) return;
   const w=words.find(x=>x.id===detailWordId); if(!w) return;
   w.memo = document.getElementById('detail-memo')?.value || '';
-  store(STORE_KEY,words);
+  upsertWordToDB(w);
   if(!andClose){ return; }
   showToast('Notes saved');
   document.getElementById('detail-sheet').classList.remove('open');
@@ -1725,7 +1734,7 @@ function editFromDetail(){
 }
 function deleteFromDetail(){
   if(!detailWordId||!confirm('Delete this word?')) return;
-  words=words.filter(x=>x.id!==detailWordId); store(STORE_KEY,words);
+  deleteWordFromDB(detailWordId); words=words.filter(x=>x.id!==detailWordId);
   document.getElementById('detail-sheet').classList.remove('open');
   document.getElementById('detail-overlay').classList.remove('open');
   detailWordId=null; selectedRowId=null;
@@ -1881,13 +1890,49 @@ function exportPDF(){
 }
 
 // ════════════════════════════════════════════════
-//  AUTH (local accounts, gates access to the app)
+//  DB (Supabase word sync)
 // ════════════════════════════════════════════════
-const ACCOUNTS_KEY = 'tetris_accounts_v1';
-const SESSION_KEY   = 'tetris_session_v1';
-let authMode = 'login'; // 'login' | 'signup'
+async function loadWordsFromDB() {
+  const { data, error } = await sb.from('words').select('*').order('created_at');
+  if (error) { showToast('Failed to load words'); console.error(error); return; }
+  words = data.map(r => ({
+    id: r.id, eng: r.eng, kor: r.kor,
+    label: r.label || '', class: r.word_class || '',
+    date: r.date || '', memo: r.memo || ''
+  }));
+  renderCal(); renderList();
+}
 
-function getAccounts() { return load(ACCOUNTS_KEY) || []; }
+async function upsertWordToDB(w) {
+  const { error } = await sb.from('words').upsert({
+    id: w.id, eng: w.eng, kor: w.kor,
+    label: w.label || '', word_class: w.class || '',
+    date: w.date || '', memo: w.memo || ''
+  });
+  if (error) { showToast('Sync error'); console.error(error); }
+}
+
+async function deleteWordFromDB(id) {
+  const { error } = await sb.from('words').delete().eq('id', id);
+  if (error) { showToast('Sync error'); console.error(error); }
+}
+
+async function syncAllWordsToDB() {
+  if (!words.length) return;
+  const { error } = await sb.from('words').upsert(
+    words.map(w => ({
+      id: w.id, eng: w.eng, kor: w.kor,
+      label: w.label || '', word_class: w.class || '',
+      date: w.date || '', memo: w.memo || ''
+    }))
+  );
+  if (error) { showToast('Sync error'); console.error(error); }
+}
+
+// ════════════════════════════════════════════════
+//  AUTH (Supabase)
+// ════════════════════════════════════════════════
+let authMode = 'login';
 
 function toggleAuthMode() {
   authMode = authMode === 'login' ? 'signup' : 'login';
@@ -1905,36 +1950,43 @@ function toggleAuthMode() {
   }
 }
 
-function submitAuth() {
-  const id = document.getElementById('auth-username').value.trim();
+async function submitAuth() {
+  const email = document.getElementById('auth-username').value.trim();
   const pw = document.getElementById('auth-password').value;
   const errEl = document.getElementById('auth-error');
-  if (!id || !pw) { errEl.textContent = 'Enter both ID and password.'; return; }
-
-  const accounts = getAccounts();
+  const btn = document.getElementById('auth-submit-btn');
+  if (!email || !pw) { errEl.textContent = 'Enter email and password.'; return; }
+  btn.disabled = true;
+  btn.textContent = authMode === 'signup' ? 'Signing up…' : 'Logging in…';
+  errEl.textContent = '';
   if (authMode === 'signup') {
-    if (accounts.some(a => a.id === id)) { errEl.textContent = 'This ID is already taken.'; return; }
-    accounts.push({ id, pw });
-    store(ACCOUNTS_KEY, accounts);
-    store(SESSION_KEY, id);
-    enterApp(id);
+    const { data, error } = await sb.auth.signUp({ email, password: pw });
+    btn.disabled = false; btn.textContent = 'Sign Up';
+    if (error) { errEl.textContent = error.message; return; }
+    if (!data.session) {
+      errEl.textContent = 'Check your email to confirm your account.';
+      return;
+    }
+    await enterApp(data.user);
   } else {
-    const acc = accounts.find(a => a.id === id && a.pw === pw);
-    if (!acc) { errEl.textContent = 'Incorrect ID or password.'; return; }
-    store(SESSION_KEY, id);
-    enterApp(id);
+    const { data, error } = await sb.auth.signInWithPassword({ email, password: pw });
+    btn.disabled = false; btn.textContent = 'Log In';
+    if (error) { errEl.textContent = error.message; return; }
+    await enterApp(data.user);
   }
 }
 
-function enterApp(id) {
+async function enterApp(user) {
   document.getElementById('screen-auth').classList.remove('active');
   document.getElementById('app').classList.remove('hidden');
-  document.getElementById('my-username').textContent = id;
+  document.getElementById('my-username').textContent = user.email;
   switchTab('feed');
+  await loadWordsFromDB();
 }
 
-function logout() {
-  localStorage.removeItem(SESSION_KEY);
+async function logout() {
+  await sb.auth.signOut();
+  words = [];
   document.getElementById('app').classList.add('hidden');
   document.getElementById('auth-username').value = '';
   document.getElementById('auth-password').value = '';
@@ -1945,11 +1997,10 @@ function logout() {
   document.getElementById('screen-auth').classList.add('active');
 }
 
-function checkSession() {
-  const id = load(SESSION_KEY);
-  const accounts = getAccounts();
-  if (id && accounts.some(a => a.id === id)) {
-    enterApp(id);
+async function checkSession() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (session) {
+    await enterApp(session.user);
   } else {
     document.getElementById('app').classList.add('hidden');
     document.getElementById('screen-auth').classList.add('active');
@@ -1986,25 +2037,13 @@ document.getElementById('app').addEventListener('touchend', e => {
 // ════════════════════════════════════════════════
 //  INIT
 // ════════════════════════════════════════════════
-(function init(){
+(async function init(){
   const s=load(SETTING_KEY)||{};
   if(s.notifTime) document.getElementById('notif-time-display').textContent=s.notifTime;
   populateLabelSelect(); populateClassSelect();
   renderCal();
 
-  if(!words.length){
-    const t=today(), y=yest();
-    words=[
-      {id:uid(),eng:'Non-negotiable',    kor:'협상 불가',            label:'Business',class:'Word',      date:t,memo:''},
-      {id:uid(),eng:'Nosedive',          kor:'추락하다',             label:'Study',   class:'Word',      date:t,memo:'The stock price nosedived after the scandal.'},
-      {id:uid(),eng:"Rain on someone's parade",kor:'기분을 망치다',  label:'Daily',   class:'Expression',date:t,memo:''},
-      {id:uid(),eng:'Due diligence',     kor:'실사',                 label:'Business',class:'Expression',date:y,memo:'We need to conduct due diligence before the merger.'},
-      {id:uid(),eng:'Watershed moment',  kor:'분수령이 되는 순간',   label:'Study',   class:'Expression',date:y,memo:''},
-    ];
-    store(STORE_KEY,words); renderCal();
-  }
-
-  checkSession();
+  await checkSession();
   document.getElementById('auth-password').addEventListener('keydown', e => {
     if (e.key === 'Enter') submitAuth();
   });
