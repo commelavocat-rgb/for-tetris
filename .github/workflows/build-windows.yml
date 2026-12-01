@@ -1,4 +1,4 @@
-name: Build Windows EXE
+name: Build Desktop Apps
 
 on:
   push:
@@ -9,9 +9,21 @@ on:
       - 'desktop/**'
       - '.github/workflows/build-windows.yml'
   workflow_dispatch:
+    inputs:
+      platform:
+        description: 'Platform to build'
+        required: false
+        default: 'windows'
+        type: choice
+        options: [windows, linux, all]
 
 jobs:
-  build:
+  # ── Windows ──────────────────────────────────────────────────────────
+  build-windows:
+    if: >
+      github.event_name == 'push' ||
+      github.event.inputs.platform == 'windows' ||
+      github.event.inputs.platform == 'all'
     runs-on: windows-latest
     defaults:
       run:
@@ -30,12 +42,49 @@ jobs:
       - name: Install dependencies
         run: npm install
 
-      - name: Build Windows installer + portable exe
+      - name: Build Windows (installer + portable)
         run: npm run build:win
 
-      - name: Upload artifacts
+      - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: tetris-windows
+          name: Tetris-Windows
+          path: desktop/dist/*.exe
+          retention-days: 30
+
+  # ── Linux ─────────────────────────────────────────────────────────────
+  build-linux:
+    if: >
+      github.event.inputs.platform == 'linux' ||
+      github.event.inputs.platform == 'all'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install system deps
+        run: sudo apt-get install -y --no-install-recommends rpm
+
+      - name: Sync web app assets
+        run: cp ../index.html ../manifest.json .
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build Linux (AppImage + deb)
+        run: npm run build:linux
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tetris-Linux
           path: |
-            desktop/dist/*.exe
+            desktop/dist/*.AppImage
+            desktop/dist/*.deb
+          retention-days: 30
