@@ -707,6 +707,114 @@ table.vocab-table { width: 100%; border-collapse: collapse; table-layout: fixed;
 ::-webkit-scrollbar { width: 3px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+/* ══════════════════════════════
+   DESKTOP — sidebar layout (≥900px)
+══════════════════════════════ */
+@media (min-width: 900px) {
+  :root { --sidebar-w: 220px; }
+
+  #screen-auth { max-width: none; }
+
+  /* App becomes a row: sidebar + content */
+  #app { flex-direction: row; max-width: none; }
+
+  /* Tab bar → left sidebar */
+  #tab-bar {
+    position: static;
+    flex-direction: column;
+    align-items: stretch;
+    width: var(--sidebar-w);
+    min-width: var(--sidebar-w);
+    height: 100%;
+    max-width: none;
+    justify-content: flex-start;
+    padding: 28px 0 20px;
+    border-top: none;
+    border-right: 1px solid rgba(255,255,255,0.08);
+    gap: 2px;
+    overflow-y: auto;
+  }
+
+  /* App logo in sidebar */
+  #tab-bar::before {
+    content: '🧩 Tetris';
+    display: block;
+    color: #fff;
+    font-size: 17px;
+    font-weight: 800;
+    padding: 0 20px 28px;
+    letter-spacing: -0.3px;
+    flex-shrink: 0;
+  }
+
+  /* Sidebar nav buttons */
+  .tab-btn {
+    flex: none;
+    flex-direction: row;
+    justify-content: flex-start;
+    width: calc(100% - 16px);
+    margin: 0 8px;
+    padding: 11px 16px;
+    gap: 12px;
+    font-size: 13px;
+    border-radius: 10px;
+    height: auto;
+    color: rgba(255,255,255,0.55);
+  }
+  .tab-btn svg { width: 20px; height: 20px; flex-shrink: 0; }
+  .tab-btn.active {
+    background: rgba(255,255,255,0.1);
+    color: #fff;
+    filter: none;
+  }
+  .tab-btn.active svg { filter: none; }
+
+  /* Content screens fill remaining space */
+  .screen {
+    flex: 1;
+    height: 100%;
+    padding-bottom: 0;
+    min-width: 0;
+    overflow-y: auto;
+  }
+
+  /* Overlays: anchor to content area (after sidebar) */
+  #sheet-overlay, #detail-overlay {
+    left: var(--sidebar-w);
+    right: 0;
+    transform: none;
+    width: auto;
+    max-width: none;
+  }
+
+  /* Sheets: no extra bottom padding (no tab bar at bottom) */
+  #bottom-sheet {
+    padding-bottom: 16px;
+    max-height: 65vh;
+  }
+  #detail-sheet {
+    padding-bottom: 16px;
+    max-height: 60vh;
+  }
+
+  /* Toast: center in content area */
+  #toast {
+    left: calc(var(--sidebar-w) + (100% - var(--sidebar-w)) / 2);
+    bottom: 24px;
+  }
+
+  /* Typography */
+  #feed-header h1 { font-size: 32px; }
+  .cal-ym { font-size: 22px; }
+  #list-header h1 { font-size: 26px; }
+  .vocab-table tbody td { font-size: 14px; padding: 15px 12px; }
+  .col-label { width: 130px; }
+  .col-class { width: 110px; }
+  .review-card-eng { font-size: 20px; }
+  .stat-num { font-size: 34px; }
+  .profile-avatar { width: 120px; height: 120px; font-size: 48px; }
+}
 </style>
 </head>
 <body>

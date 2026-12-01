@@ -6,7 +6,7 @@ const Store = require('electron-store');
 const store = new Store();
 
 function createWindow() {
-  const bounds = store.get('windowBounds', { width: 420, height: 860 });
+  const bounds = store.get('windowBounds', { width: 1200, height: 780 });
 
   const win = new BrowserWindow({
     width: bounds.width,
